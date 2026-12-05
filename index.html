@@ -281,16 +281,30 @@
     <!-- Celebratory Confetti & Heart Burst Canvas -->
     <canvas id="fx-canvas"></canvas>
 
-    <!-- Floating Music Toggle Button (Top Right) -->
-    <button id="music-toggle" aria-label="Müziği Aç veya Kapat"
-        class="fixed top-4 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full glass-card border border-roseCrimson/40 text-crispWhite hover:border-champagneGold/70 transition-all duration-300 shadow-lg active:scale-95">
-        <span id="music-icon-bars" class="flex items-end gap-0.5 h-4 w-4 justify-center">
-            <span class="w-1 bg-champagneGold rounded-full h-1.5 transition-all duration-300 bar-1"></span>
-            <span class="w-1 bg-roseCrimson rounded-full h-3 transition-all duration-300 bar-2"></span>
-            <span class="w-1 bg-softRose rounded-full h-2 transition-all duration-300 bar-3"></span>
-        </span>
-        <span id="music-label" class="text-xs font-medium tracking-wide text-crispWhite/90">Müzik Aç</span>
-    </button>
+    <!-- Floating Music Controls (Top Right: Play/Pause + Custom Song Picker) -->
+    <div class="fixed top-4 right-4 z-50 flex items-center gap-2">
+        <input type="file" id="custom-audio-input" accept="audio/*" class="hidden" />
+        
+        <button id="upload-music-btn" type="button" title="Cihazından kendi şarkını seç"
+            class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-full glass-card border border-champagneGold/40 text-champagneGold hover:border-champagneGold transition-all duration-300 shadow-lg active:scale-95 cursor-pointer">
+            <span class="text-xs">🎵</span>
+            <span class="text-xs font-medium tracking-wide">Şarkı Seç</span>
+        </button>
+
+        <button id="music-toggle" type="button" aria-label="Müziği Aç veya Kapat"
+            class="flex items-center gap-2 px-4 py-2.5 rounded-full glass-card border border-roseCrimson/40 text-crispWhite hover:border-champagneGold/70 transition-all duration-300 shadow-lg active:scale-95 cursor-pointer">
+            <span id="music-icon-bars" class="flex items-end gap-0.5 h-4 w-4 justify-center">
+                <span class="w-1 bg-champagneGold rounded-full h-1.5 transition-all duration-300 bar-1"></span>
+                <span class="w-1 bg-roseCrimson rounded-full h-3 transition-all duration-300 bar-2"></span>
+                <span class="w-1 bg-softRose rounded-full h-2 transition-all duration-300 bar-3"></span>
+            </span>
+            <span id="music-label" class="text-xs font-medium tracking-wide text-crispWhite/90 max-w-[110px] truncate">Müzik Aç</span>
+        </button>
+    </div>
+
+    <!-- Subtle Toast Notification for Custom Song Selection -->
+    <div id="music-toast" class="fixed top-16 right-4 z-50 px-4 py-2 rounded-2xl glass-card-gold border border-champagneGold/50 text-xs text-crispWhite shadow-xl opacity-0 pointer-events-none transition-all duration-300 translate-y-1">
+    </div>
 
     <!-- =========================================================
          1. OPENING SEALED ENVELOPE OVERLAY ("İ ❤️ M")
@@ -396,7 +410,7 @@
                 <!-- Total Elapsed Duration Summary Line -->
                 <div class="mt-5 pt-4 border-t border-crispWhite/10">
                     <p id="total-elapsed-summary" class="text-xs sm:text-sm text-champagneGold/90 font-medium tracking-wide">
-                        29 Ekim 2026'dan beri toplam 31 gün, 0 saat
+                        29 Ekim 2026, 17:00'dan beri toplam 0 gün, 0 saat
                     </p>
                 </div>
             </div>
@@ -512,6 +526,12 @@
 
     <script>
         /* =========================================================
+           0. ÖZEL ŞARKI AYARI
+              GitHub'a yüklediğin "sarkimiz.mp3" dosyasını otomatik çalar.
+           ========================================================= */
+        const CUSTOM_SONG_FILE = "sarkimiz.mp3";
+
+        /* =========================================================
            1. DATA DEFINITIONS (TURKISH CONTENT)
            ========================================================= */
         const REASONS_DATA = [
@@ -575,21 +595,65 @@
         ];
 
         /* =========================================================
-           2. WEB AUDIO ROMANTIC MUSIC BOX SYNTHESIZER
+           2. CUSTOM AUDIO & ROMANTIC MUSIC BOX CONTROLLER
            ========================================================= */
         const musicBox = (() => {
             let ctx = null;
             let isPlaying = false;
+            let userManuallyPaused = false;
             let timerId = null;
             let noteIndex = 0;
+            let customAudio = null;
+            let customSongName = "";
 
-            // Gentle romantic music-box melody frequencies (Hz)
+            // Gentle romantic music-box melody frequencies (Hz) - fallback
             const melody = [
                 523.25, 659.25, 783.99, 1046.50,
                 987.77, 783.99, 659.25, 587.33,
                 493.88, 587.33, 783.99, 987.77,
                 880.00, 698.46, 587.33, 523.25
             ];
+
+            function initCustomAudio(src, name = "") {
+                if (customAudio) {
+                    customAudio.pause();
+                    customAudio.src = "";
+                }
+                customAudio = new Audio(src);
+                customAudio.preload = 'auto';
+                customAudio.setAttribute('playsinline', '');
+                customAudio.loop = true;
+                customAudio.volume = 0.75;
+                customSongName = name;
+
+                customAudio.addEventListener('error', () => {
+                    // Fallback to built-in music box if file cannot be loaded
+                    customAudio = null;
+                    customSongName = "";
+                    if (isPlaying) {
+                        stopSynth();
+                        startSynth();
+                    }
+                });
+            }
+
+            if (CUSTOM_SONG_FILE && CUSTOM_SONG_FILE.trim() !== "") {
+                const cleanDisplay = CUSTOM_SONG_FILE.trim().replace(/\.[^/.]+$/, "");
+                initCustomAudio(CUSTOM_SONG_FILE.trim(), cleanDisplay);
+            }
+
+            function showToast(text) {
+                const toast = document.getElementById('music-toast');
+                if (!toast) return;
+                toast.textContent = text;
+                toast.classList.remove('opacity-0', 'translate-y-1');
+                toast.classList.add('opacity-100', 'translate-y-0');
+                clearTimeout(toast._hideTimer);
+                toast._hideTimer = setTimeout(() => {
+                    toast.classList.remove('opacity-100', 'translate-y-0');
+                    toast.classList.add('opacity-0', 'translate-y-1');
+                }, 3200);
+            }
 
             function playNote(freq) {
                 try {
@@ -626,17 +690,18 @@
                 const label = document.getElementById('music-label');
                 const bars = document.querySelectorAll('#music-icon-bars span');
                 if (label) {
-                    label.textContent = isPlaying ? 'Müzik Açık' : 'Müzik Aç';
+                    if (isPlaying) {
+                        label.textContent = customSongName ? customSongName : 'Müzik Açık';
+                    } else {
+                        label.textContent = 'Müzik Aç';
+                    }
                 }
                 bars.forEach((bar, idx) => {
                     bar.style.height = isPlaying ? `${[14, 16, 10][idx]}px` : `${[6, 12, 8][idx]}px`;
                 });
             }
 
-            function start() {
-                if (isPlaying) return;
-                isPlaying = true;
-                updateUI();
+            function startSynth() {
                 playNote(melody[noteIndex % melody.length]);
                 noteIndex++;
                 timerId = setInterval(() => {
@@ -645,25 +710,109 @@
                 }, 680);
             }
 
-            function stop() {
-                isPlaying = false;
+            function stopSynth() {
                 if (timerId) {
                     clearInterval(timerId);
                     timerId = null;
+                }
+            }
+
+            function start() {
+                if (isPlaying) return;
+                userManuallyPaused = false;
+                isPlaying = true;
+                updateUI();
+
+                if (customAudio) {
+                    stopSynth();
+                    customAudio.play().catch(() => {
+                        // Fallback if browser blocks playback before gesture
+                        isPlaying = false;
+                        updateUI();
+                    });
+                } else {
+                    startSynth();
+                }
+            }
+
+            function stop(isManual = false) {
+                if (isManual) userManuallyPaused = true;
+                isPlaying = false;
+                stopSynth();
+                if (customAudio) {
+                    customAudio.pause();
                 }
                 updateUI();
             }
 
             function toggle() {
-                if (isPlaying) stop();
+                if (isPlaying) stop(true);
                 else start();
             }
 
-            return { start, stop, toggle };
+            function autoplayOnOpen() {
+                if (!customAudio || isPlaying || userManuallyPaused) return;
+
+                const unlockOnFirstTouch = (e) => {
+                    if (e.target && (e.target.closest('#music-toggle') || e.target.closest('#upload-music-btn'))) {
+                        return;
+                    }
+                    if (!isPlaying && !userManuallyPaused) {
+                        start();
+                    }
+                    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(evt => {
+                        document.removeEventListener(evt, unlockOnFirstTouch);
+                    });
+                };
+
+                isPlaying = true;
+                updateUI();
+                customAudio.play().catch(() => {
+                    // Tarayıcı otomatik sesi engellerse ekrana ilk dokunuşta anında başlat
+                    isPlaying = false;
+                    updateUI();
+                    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(evt => {
+                        document.addEventListener(evt, unlockOnFirstTouch, { passive: true });
+                    });
+                });
+            }
+
+            function setUploadedFile(file) {
+                if (!file) return;
+                stopSynth();
+                const objectUrl = URL.createObjectURL(file);
+                const cleanName = file.name.replace(/\.[^/.]+$/, "");
+                initCustomAudio(objectUrl, cleanName);
+                userManuallyPaused = false;
+                isPlaying = true;
+                updateUI();
+                customAudio.play().then(() => {
+                    showToast(`🎶 "${cleanName}" çalınıyor...`);
+                }).catch(() => {
+                    isPlaying = false;
+                    updateUI();
+                });
+            }
+
+            return { start, stop, toggle, autoplayOnOpen, setUploadedFile };
         })();
 
         document.getElementById('music-toggle').addEventListener('click', () => {
             musicBox.toggle();
+        });
+
+        const uploadMusicBtn = document.getElementById('upload-music-btn');
+        const customAudioInput = document.getElementById('custom-audio-input');
+
+        uploadMusicBtn.addEventListener('click', () => {
+            customAudioInput.click();
+        });
+
+        customAudioInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (file) {
+                musicBox.setUploadedFile(file);
+            }
         });
 
         /* =========================================================
@@ -813,7 +962,7 @@
             spawnBurst(window.innerWidth * 0.25, window.innerHeight * 0.4, 30);
             spawnBurst(window.innerWidth * 0.75, window.innerHeight * 0.4, 30);
 
-            // Start romantic music box melody
+            // Start custom song or fallback music box melody
             musicBox.start();
 
             // Animate envelope flap
@@ -844,9 +993,9 @@
 
         /* =========================================================
            6. EXACT CALENDAR-BASED RELATIONSHIP COUNTER
-              Start Date: October 29, 2026 at 00:00:00 Local Time
+              Start Date: October 29, 2026 at 17:00:00 Local Time
            ========================================================= */
-        const START_DATE = new Date(2026, 9, 29, 0, 0, 0); // Month 9 = October (0-indexed)
+        const START_DATE = new Date(2026, 9, 29, 17, 0, 0); // Month 9 = October (0-indexed), 17:00
 
         function updateCounter() {
             const now = new Date();
@@ -857,7 +1006,7 @@
                 document.getElementById('count-hours').textContent = '00';
                 document.getElementById('count-minutes').textContent = '00';
                 document.getElementById('count-seconds').textContent = '00';
-                document.getElementById('total-elapsed-summary').textContent = "29 Ekim 2026'dan beri toplam 0 gün, 0 saat";
+                document.getElementById('total-elapsed-summary').textContent = "29 Ekim 2026, 17:00'dan beri toplam 0 gün, 0 saat";
                 return;
             }
 
@@ -906,7 +1055,7 @@
             document.getElementById('count-seconds').textContent = String(seconds).padStart(2, '0');
 
             document.getElementById('total-elapsed-summary').textContent =
-                `29 Ekim 2026'dan beri toplam ${totalElapsedDays} gün, ${remainingTotalHours} saat`;
+                `29 Ekim 2026, 17:00'dan beri toplam ${totalElapsedDays} gün, ${remainingTotalHours} saat`;
         }
         setInterval(updateCounter, 1000);
         updateCounter();
@@ -1062,6 +1211,7 @@
         window.onload = function () {
             animateBackground();
             animateFx();
+            musicBox.autoplayOnOpen();
         };
     </script>
 </body>
